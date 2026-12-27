@@ -53,6 +53,11 @@ def _is_version(version):
         return False
 
 
+def _service_version(service_name, major):
+    """Look up the configured version for a service and major version."""
+    return SERVICES_ALL_DEFAULT_VERSIONS.get(f"{service_name.upper()}_{major}_LATEST")
+
+
 def _load_or_set_env(services_version, default_version):
     """Set a specific service version from the environment.
 
@@ -62,6 +67,13 @@ def _load_or_set_env(services_version, default_version):
     version_from_env = os.environ.get(services_version, default_version)
     # e.g. the ES_7_LATEST string from env, need a second get.
     major_version_from_env = os.environ.get(version_from_env)
+
+    # A CI matrix may pass the same selector to both the environment and the CLI.
+    service = services_version.removesuffix("_VERSION").lower()
+    if major_version_from_env is None and version_from_env.startswith(service):
+        major_version_from_env = _service_version(
+            service, version_from_env[len(service) :]
+        )
 
     if not version_from_env:
         os.environ[services_version] = default_version
@@ -98,13 +110,9 @@ def override_default_env(services_to_override=None):
                     service_override_version = service_override.replace(
                         service_name, ""
                     )
-                    env_var_with_version = (
-                        f"{service_name.upper()}_{service_override_version}_LATEST"
-                    )
-                    if SERVICES_ALL_DEFAULT_VERSIONS.get(env_var_with_version):
-                        os.environ[f"{service_name.upper()}_VERSION"] = (
-                            SERVICES_ALL_DEFAULT_VERSIONS.get(env_var_with_version)
-                        )
+                    version = _service_version(service_name, service_override_version)
+                    if version:
+                        os.environ[f"{service_name.upper()}_VERSION"] = version
                     else:
                         available_major_versions = [
                             v.split(".")[0]

@@ -4,9 +4,12 @@
 """Module tests."""
 
 import os
+from unittest.mock import patch
 
 import pytest
+from click.testing import CliRunner
 
+from docker_services_cli.cli import cli
 from docker_services_cli.config import SERVICES
 from docker_services_cli.env import (
     _is_version,
@@ -53,6 +56,51 @@ def test_load_or_set_env_from_string():
 
     del os.environ["TEST_SERVICE_VERSION_DEFAULT"]
     del os.environ["TEST_VERSION_DEFAULT"]
+
+
+def test_service_version_alias_up(monkeypatch):
+    """Allow the same value in the environment and on the command line."""
+    selector = "elasticsearch7"
+    monkeypatch.setattr(os, "environ", {"ELASTICSEARCH_VERSION": selector})
+    with patch("docker_services_cli.cli.services_up") as start:
+        result = CliRunner().invoke(cli, ["up", "--search", selector])
+    assert result.exit_code == 0, result.output
+    assert start.call_args.kwargs["services"] == ["elasticsearch"]
+    assert (
+        os.environ["ELASTICSEARCH_VERSION"]
+        == SERVICES["elasticsearch"]["DEFAULT_VERSIONS"]["ELASTICSEARCH_7_LATEST"]
+    )
+
+
+@pytest.mark.parametrize("service,major", [("postgresql", "14"), ("rustfs", "1")])
+def test_service_version_alias(monkeypatch, service, major):
+    """Allow the CLI service selector in the corresponding version variable."""
+    variable = f"{service.upper()}_VERSION"
+    selector = f"{service}{major}"
+    monkeypatch.setattr(os, "environ", {variable: selector})
+
+    set_env()
+    expected = SERVICES[service]["DEFAULT_VERSIONS"][
+        f"{service.upper()}_{major}_LATEST"
+    ]
+    assert os.environ[variable] == expected
+
+
+def test_existing_version_reference(monkeypatch):
+    """An existing environment variable takes precedence over an alias."""
+    env = {"ELASTICSEARCH_VERSION": "elasticsearch7", "elasticsearch7": "7.2.0"}
+    monkeypatch.setattr(os, "environ", env)
+    set_env()
+    assert env["ELASTICSEARCH_VERSION"] == "7.2.0"
+
+
+@pytest.mark.parametrize("selector", ["redis7", "elasticsearch999"])
+def test_invalid_service_version_alias(monkeypatch, selector):
+    """Reject another service's selector and unsupported major versions."""
+    monkeypatch.setattr(os, "environ", {"ELASTICSEARCH_VERSION": selector})
+    with pytest.raises(SystemExit) as ex:
+        set_env()
+    assert ex.value.code == 1
 
 
 def test_setversion_not_set():

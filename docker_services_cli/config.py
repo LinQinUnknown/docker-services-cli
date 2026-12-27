@@ -19,6 +19,8 @@ Service's version are treated slightly different:
   said value.
 - If the variable is set with a string point to one of the configured
   ``latests`` it will load the value of said ``latest`` and use it.
+- A service selector such as ``ELASTICSEARCH_VERSION=elasticsearch7`` selects
+  the same configured version as ``--search elasticsearch7``.
 
 This means that the environment set/load logic will first set the default
 versions before loading a given service's version.
